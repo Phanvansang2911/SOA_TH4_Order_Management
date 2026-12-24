@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Cửa hàng và thống kê bán hàng SOA">
+  <title>Quầy hàng · SOA</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#products"><span class="mark" aria-hidden="true">Q</span> Quầy hàng</a>
+      <nav id="navigation" aria-label="Điều hướng chính" hidden>
+        <a href="#products">Sản phẩm</a><a href="#cart">Giỏ hàng <span id="cart-count">0</span></a>
+        <a href="#orders">Đơn hàng</a><a href="#reports">Báo cáo</a>
+      </nav>
+      <button id="logout" class="secondary" hidden>Đăng xuất</button>
+    </div>
+  </header>
+  <main class="shell">
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+    <div id="loading" role="status" class="loading" hidden>Đang tải dữ liệu…</div>
+
+    <section id="auth" class="auth-layout" hidden>
+      <div class="auth-intro"><h1>Chào mừng đến với Quầy hàng.</h1>
+        <p>Đăng nhập để chọn sản phẩm, theo dõi đơn hàng và xem báo cáo bán hàng.</p>
+      </div>
+      <form id="auth-form" class="panel auth-form">
+        <h2 id="auth-title">Đăng nhập</h2>
+        <label>Email<input name="email" type="email" maxlength="255" autocomplete="email" placeholder="ban@example.com" required></label>
+        <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <button id="auth-submit" type="submit">Đăng nhập</button>
+        <button id="auth-toggle" class="text-button" type="button">Tạo tài khoản mới</button>
+      </form>
+    </section>
+
+    <section id="products" hidden>
+      <div class="page-heading">
+        <div><h1>Sản phẩm</h1><p id="product-count"></p></div>
+        <label class="search">Tìm kiếm<input id="search" type="search" placeholder="Nhập tên sản phẩm"></label>
+      </div>
+      <div class="catalog" id="catalog"></div>
+    </section>
+
+    <section id="cart" hidden>
+      <div class="page-heading"><h1>Giỏ hàng</h1><a href="#products">Tiếp tục mua sắm</a></div>
+      <div id="cart-content"></div>
+    </section>
+
+    <section id="checkout" hidden>
+      <div class="page-heading"><h1>Thanh toán</h1><a href="#cart">Sửa giỏ hàng</a></div>
+      <div class="checkout-layout">
+        <form id="checkout-form" class="panel">
+          <h2>Thông tin khách hàng</h2>
+          <label>Họ và tên<input name="customerName" autocomplete="name" maxlength="255" required></label>
+          <label>Email<input name="customerEmail" type="email" autocomplete="email" maxlength="255" required></label>
+          <button type="submit">Xác nhận đặt hàng</button>
+        </form>
+        <div id="checkout-content" class="panel"></div>
+      </div>
+    </section>
+
+    <section id="orders" hidden>
+      <div class="page-heading"><h1>Đơn hàng</h1><a class="button" href="#products">Mua sản phẩm</a></div>
+      <div id="order-list"></div>
+      <article id="order-detail" class="panel detail" hidden></article>
+    </section>
+
+    <section id="reports" hidden>
+      <div class="page-heading"><h1>Báo cáo bán hàng</h1><button id="reload-report" class="secondary">Làm mới</button></div>
+      <div id="metrics" class="metrics"></div>
+      <div class="charts">
+        <article class="panel"><h2>Doanh thu theo đơn hàng</h2><div id="revenue-chart"></div></article>
+        <article class="panel"><h2>Sản phẩm bán chạy</h2><div id="sales-chart"></div></article>
+      </div>
+      <article class="panel table-panel"><h2>Thống kê đơn hàng</h2><div id="order-report"></div></article>
+      <article class="panel table-panel"><h2>Thống kê sản phẩm</h2><div id="product-report"></div></article>
+    </section>
+  </main>
+</body>
+</html>

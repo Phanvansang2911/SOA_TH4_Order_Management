@@ -5,7 +5,8 @@ import java.math.BigDecimal;
 public class OrderReport {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) public Integer id;
  @Column(name="order_id",nullable=false) public Integer orderId;
- @Column(name="total_revenue",nullable=false,precision=10,scale=2) public BigDecimal totalRevenue=BigDecimal.ZERO;
- @Column(name="total_cost",nullable=false,precision=10,scale=2) public BigDecimal totalCost=BigDecimal.ZERO;
- @Column(name="total_profit",nullable=false,precision=10,scale=2) public BigDecimal totalProfit=BigDecimal.ZERO;
+ @Column(name="historical_prices") public Boolean historicalPrices;
+ @Column(name="total_revenue",nullable=false,precision=18,scale=2) public BigDecimal totalRevenue=BigDecimal.ZERO;
+ @Column(name="total_cost",nullable=false,precision=18,scale=2) public BigDecimal totalCost=BigDecimal.ZERO;
+ @Column(name="total_profit",nullable=false,precision=18,scale=2) public BigDecimal totalProfit=BigDecimal.ZERO;
 }
