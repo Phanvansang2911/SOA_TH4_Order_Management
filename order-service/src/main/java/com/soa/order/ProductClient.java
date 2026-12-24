@@ -32,6 +32,10 @@ public class ProductClient {
                             BigDecimal costPrice, Integer quantity) {}
 
     public Map<Integer, StockLine> adjust(Map<Integer, Integer> changes, String bearer) {
+        return adjust(changes, bearer, false);
+    }
+
+    public Map<Integer, StockLine> adjust(Map<Integer, Integer> changes, String bearer, boolean allowMissingCost) {
         if (changes.isEmpty()) {
             return Map.of();
         }
@@ -58,13 +62,13 @@ public class ProductClient {
 
         try {
             List<StockLine> lines = http.exchange(target, HttpMethod.PUT,
-                    new HttpEntity<>(Map.of("changes", changes), headers),
+                    new HttpEntity<>(Map.of("changes", changes, "allowMissingCost", allowMissingCost), headers),
                     new ParameterizedTypeReference<List<StockLine>>() {}).getBody();
             if (lines == null || lines.size() != changes.size() || lines.stream().anyMatch(line ->
                     line == null || !changes.containsKey(line.productId())
                     || !changes.get(line.productId()).equals(line.change()) || line.name() == null
                     || line.price() == null || line.quantity() == null
-                    || line.change() < 0 && line.costPrice() == null)) {
+                    || line.change() < 0 && !allowMissingCost && line.costPrice() == null)) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "Product Service trả dữ liệu tồn kho không hợp lệ");
             }
             var byId = lines.stream().collect(Collectors.toMap(StockLine::productId, Function.identity(), (a, b) -> a));

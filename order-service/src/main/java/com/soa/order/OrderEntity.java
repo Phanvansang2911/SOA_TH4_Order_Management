@@ -11,6 +11,7 @@ import java.math.BigDecimal;
  @Column(name="created_at",nullable=false,updatable=false) public LocalDateTime createdAt;
  @Column(name="updated_at",nullable=false) public LocalDateTime updatedAt;
  @Column(name="checkout_key",length=36,unique=true) public String checkoutKey;
+ @Column(name="legacy_completion") public Boolean legacyCompletion;
  @Column(name="checkout_items",columnDefinition="TEXT") public String checkoutItems;
  @PrePersist void init(){createdAt=LocalDateTime.now();updatedAt=createdAt;}
  @PreUpdate void update(){updatedAt=LocalDateTime.now();}

@@ -9,7 +9,7 @@ const statuses = {
   completed: "Hoàn thành", cancelled: "Đã hủy"
 };
 const next = {pending: ["paid", "Giả lập thanh toán"], paid: ["shipping", "Giả lập vận chuyển"],
-  shipping: ["completed", "Hoàn thành đơn"], completed: ["completed", "Đồng bộ báo cáo"]};
+  shipping: ["completed", "Hoàn thành đơn"]};
 const cart = new Map();
 let bearer = sessionStorage.getItem("soa.token");
 let products = [];
@@ -160,10 +160,14 @@ function renderOrders() {
 
 function renderOrder(order) {
   const target = byId("order-detail");
-  const transition = next[order.status];
+  const missingCost = order.items.some(item => item.unitCost == null);
+  const transition = order.status === "completed"
+    ? ["report", missingCost ? "Tạo báo cáo TH5" : "Đồng bộ báo cáo"]
+    : next[order.status];
   const cancellable = ["pending", "paid"].includes(order.status);
   target.innerHTML = `<h2>Đơn #${order.id} · ${orderStatus(order.status)}</h2>
     <p>${escape(order.customerName)} · ${escape(order.customerEmail)}</p>
+    ${missingCost ? "<p>Đơn thiếu giá vốn lịch sử. Các khoản ước tính không được tính vào dashboard.</p>" : ""}
     ${table(["Sản phẩm", "Số lượng", "Đơn giá", "Thành tiền"], order.items.map(item =>
       [escape(item.productName), item.quantity, money.format(item.unitPrice), money.format(item.totalPrice)]))}
     <div class="total"><strong>Tổng tiền</strong><strong>${money.format(order.totalAmount)}</strong></div>
@@ -195,7 +199,7 @@ function renderReports(allOrders, allReports, sales) {
   const waiting = completed.filter(order => !reportOrderIds.has(order.id));
   const legacy = allReports.length - reports.length;
   const messages = [];
-  if (waiting.length) messages.push(`${waiting.length} đơn hoàn thành còn chờ báo cáo. Chọn “Đồng bộ báo cáo” trong chi tiết đơn.`);
+  if (waiting.length) messages.push(`${waiting.length} đơn hoàn thành còn chờ báo cáo. Mở chi tiết đơn để tạo hoặc đồng bộ báo cáo.`);
   if (legacy) messages.push(`${legacy} báo cáo TH5 thiếu xác minh giá vốn lịch sử được loại khỏi thống kê.`);
   if (messages.length) notice(messages.join(" "), "error");
   byId("order-report").innerHTML = table(["Đơn", "Báo cáo", "Doanh thu", "Giá vốn", "Lợi nhuận"],
@@ -367,8 +371,14 @@ byId("order-detail").addEventListener("click", event => {
   const version = viewVersion;
   void busy(async () => {
     try {
+      if (button.dataset.status === "report") {
+        const report = await api("reporting", "/reports/orders", {method: "POST", data: {orderId: id}});
+        notice(report.historicalPrices ? `Đã đồng bộ báo cáo đơn #${id}.`
+          : `Đã lưu báo cáo ước tính TH5 cho đơn #${id}. Xem chi tiết qua API Reporting.`);
+        return;
+      }
       const order = await api("order", `/orders/${id}`, {method: "PUT", data: {status: button.dataset.status}});
-      notice(order.status === "completed" ? `Đã đồng bộ báo cáo đơn #${id}.`
+      notice(order.status === "completed" && order.items.every(item => item.unitCost != null) ? `Đã đồng bộ báo cáo đơn #${id}.`
         : `Đơn #${id} · ${statuses[order.status]}.`);
     } finally {
       if (bearer && version === viewVersion) await refreshOrders(version);

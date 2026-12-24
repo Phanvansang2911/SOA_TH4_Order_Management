@@ -27,6 +27,7 @@ ALTER TABLE orders
     MODIFY total_amount DECIMAL(18, 2) NOT NULL,
     ADD COLUMN checkout_key VARCHAR(36) NULL,
     ADD COLUMN checkout_items TEXT NULL,
+    ADD COLUMN legacy_completion BIT(1) NULL,
     ADD CONSTRAINT uk_orders_checkout_key UNIQUE (checkout_key);
 ALTER TABLE order_items
     MODIFY unit_price DECIMAL(18, 2) NOT NULL,

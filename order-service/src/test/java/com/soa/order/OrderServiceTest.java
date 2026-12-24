@@ -24,7 +24,7 @@ class OrderServiceTest {
     void duplicateLinesMergeAndCheckoutKeyReplaysOriginalOrder() {
         var input = input(new OrderService.ItemInput(1, 2), new OrderService.ItemInput(1, 1));
         var key = UUID.randomUUID();
-        when(products.adjust(Map.of(1, -3), BEARER)).thenReturn(Map.of(1, line(1, -3, 97)));
+        when(products.adjust(Map.of(1, -3), BEARER, false)).thenReturn(Map.of(1, line(1, -3, 97)));
         var created = orders.create(input, key, BEARER);
         var repeated = orders.create(input, key, BEARER);
         assertThat(created.created()).isTrue();
@@ -33,15 +33,15 @@ class OrderServiceTest {
         assertThat(created.order().items()).hasSize(1);
         assertThat(created.order().items().get(0).unitCost()).isEqualByComparingTo("100000");
         assertThat(created.order().totalAmount()).isEqualByComparingTo("450000");
-        verify(products, times(1)).adjust(Map.of(1, -3), BEARER);
+        verify(products, times(1)).adjust(Map.of(1, -3), BEARER, false);
     }
 
     @Test
     void cancellationReleasesExactlyOnceAndCannotBeCompleted() {
-        when(products.adjust(Map.of(1, -2), BEARER)).thenReturn(Map.of(1, line(1, -2, 98)));
+        when(products.adjust(Map.of(1, -2), BEARER, true)).thenReturn(Map.of(1, line(1, -2, 98)));
         var order = orders.create(input(new OrderService.ItemInput(1, 2)), null, BEARER).order();
         var status = new OrderService.StatusInput("cancelled");
-        assertThat(orders.changeStatus(order.id(), status, BEARER).status()).isEqualTo("cancelled");
+        assertThat(orders.changeStatus(order.id(), status, BEARER).order().status()).isEqualTo("cancelled");
         orders.changeStatus(order.id(), status, BEARER);
         verify(products, times(1)).adjust(Map.of(1, 2), BEARER);
         assertThatThrownBy(() -> orders.changeStatus(order.id(), new OrderService.StatusInput("completed"), BEARER))

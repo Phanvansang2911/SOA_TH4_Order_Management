@@ -214,7 +214,7 @@ class System:
         assert self.stock(a) == 100
         self.pass_case("multi-product failure does not decrement any stock")
         missing_cost = self.product(4, cost=None)
-        self.order((missing_cost, 1), expected=422)
+        self.order((missing_cost, 1), expected=422, key=uuid4())
         assert self.stock(missing_cost) == 4
         self.pass_case("missing legacy cost is not inferred from sale price")
 
@@ -305,6 +305,80 @@ class System:
         self.start_service("product")
         assert self.stock(a) == 97
         self.pass_case("product outage rolls back order without a stock change")
+        self.run_legacy()
+
+    def run_legacy(self):
+        product = self.request("product", "/products", "POST", {
+            "name": "TH4 legacy product", "description": "TH4 payload without costPrice",
+            "price": 150000, "quantity": 10,
+        }, 201)
+        product_id = product["id"]
+        order = self.request("order", "/orders", "POST", {
+            "customerName": "TH4 customer", "customerEmail": "th4@example.com",
+            "items": [{"productId": product_id, "quantity": 2}],
+        }, 201)
+        order_id = order["id"]
+        assert order["items"][0]["unitCost"] is None and self.stock(product_id) == 8
+        item = self.request("order", "/order_items", "POST",
+                            {"orderId": order_id, "productId": product_id, "quantity": 1}, 201)
+        path = f"/order_items/{item['id']}"
+        assert self.stock(product_id) == 7
+        assert self.request("order", path, "PUT", {"productId": product_id, "quantity": 2})["totalPrice"] == 300000
+        assert self.stock(product_id) == 6
+        self.request("order", path, "DELETE", expected=204)
+        assert self.stock(product_id) == 8
+        assert self.transition(order_id, "completed")["status"] == "completed"
+        assert self.transition(order_id, "completed")["status"] == "completed"
+        self.pass_case("TH4 requests without cost or checkout key, separate item CRUD, and direct completion")
+
+        self.request("reporting", "/reports/orders", "POST", {"orderId": order_id}, 422)
+        self.request("product", f"/products/{product_id}", "PUT",
+                     {"name": product["name"], "price": 190000, "costPrice": 100000})
+        report = self.request("reporting", "/reports/orders", "POST", {"orderId": order_id}, 201)
+        assert not report["historicalPrices"]
+        assert (report["totalRevenue"], report["totalCost"], report["totalProfit"]) == (300000, 200000, 100000)
+        row = self.request("reporting", "/reports/products", "POST", {"orderId": order_id, "productId": product_id})
+        assert self.request("reporting", f"/reports/products/{row['id']}") == row
+        assert not row["historicalPrices"]
+        assert all(row["productId"] != product_id for row in self.request("reporting", "/reports/products/summary"))
+        self.request("reporting", f"/reports/products/{row['id']}", "DELETE", expected=204)
+        self.request("reporting", f"/reports/orders/{report['id']}", expected=404)
+        row = self.request("reporting", "/reports/products", "POST",
+                           {"orderId": order_id, "productId": product_id}, 201)
+        self.request("reporting", f"/reports/orders/{row['orderReportId']}", "DELETE", expected=204)
+        self.request("reporting", f"/reports/products/{row['id']}", expected=404)
+        self.pass_case("TH5 report creation, read and deletion; legacy estimates stay outside TH6 totals")
+
+        self.request("order", f"/orders/{order_id}", "DELETE", expected=204)
+        self.request("order", f"/orders/{order_id}", expected=404)
+        self.request("order", f"/order_items/{order['items'][0]['id']}", expected=404)
+        assert self.stock(product_id) == 8
+        sql = f"""
+            USE order_db;
+            INSERT INTO orders (customer_name, customer_email, total_amount, status, created_at, updated_at)
+            VALUES ('TH4 before upgrade', 'before@example.com', 145000, 'pending', NOW(), NOW());
+            SET @old_order = LAST_INSERT_ID();
+            INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price, total_price)
+            VALUES (@old_order, {product_id}, 'Original product name', 1, 145000, 145000);
+            SELECT @old_order;
+        """
+        old_id = int(subprocess.check_output([*self.mysql_client, "-N", "-e", sql]).strip())
+        older = self.transition(old_id, "completed")
+        assert older["items"][0]["unitCost"] is None and older["items"][0]["unitPrice"] == 145000
+        self.transition(old_id, "completed")
+        assert self.stock(product_id) == 7
+        self.request("order", f"/orders/{old_id}", "DELETE", expected=204)
+        direct = self.order((product_id, 1))
+        assert direct["items"][0]["unitCost"] == 100000
+        self.transition(direct["id"], "completed")
+        self.transition(direct["id"], "completed")
+        assert all(report["orderId"] != direct["id"] for report in self.request("reporting", "/reports/orders"))
+        self.request("order", f"/orders/{direct['id']}", "DELETE", expected=204)
+        assert self.stock(product_id) == 6
+        self.request("product", f"/products/{product_id}", "DELETE", expected=204)
+        self.request("product", f"/products/{product_id}", expected=404)
+        self.pass_case("TH4 pre-upgrade rows, completed order deletion, item cleanup and product deletion")
+
 
 
 def main():

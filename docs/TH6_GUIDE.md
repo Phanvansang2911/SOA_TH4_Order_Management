@@ -121,7 +121,7 @@ Ví dụ `POST /orders` dưới đây chấp nhận cả camelCase lẫn snake_c
 
 `POST /order_items` nhận `orderId`, `productId`, `quantity`. Với sản phẩm đã có trong đơn, dùng `PUT /order_items/{id}` để sửa số lượng. Các dòng được tạo cùng `POST /orders` đã nằm trong đơn.
 
-Trạng thái thường đi theo `pending → paid → shipping → completed`. Có thể hủy khi `pending` hoặc `paid`, tồn kho được hoàn một lần. Gọi lại trạng thái hiện tại an toàn. Xóa dữ liệu đơn giới hạn ở đơn `pending` hoặc `cancelled` không có khóa checkout. Đơn có khóa checkout giữ lịch sử qua thao tác hủy.
+Trạng thái thường đi theo `pending → paid → shipping → completed`. Có thể hủy khi `pending` hoặc `paid`, tồn kho được hoàn một lần. Gọi lại trạng thái hiện tại an toàn. Đơn có khóa checkout giữ lịch sử qua thao tác hủy. Phần tương thích TH4 bên dưới mô tả cách xóa đơn không có khóa checkout.
 
 `POST /reports/orders` nhận `orderId`. `POST /reports/products` nhận `orderId` và `productId`. Trường `{id}` trong các URL GET là khóa chính của bản ghi báo cáo. `revenue` và `cost` là **tổng** của dòng sản phẩm. Ví dụ bán 2 sản phẩm với `unitPrice = 150000` và `unitCost = 100000` thì `revenue = 300000`, `cost = 200000` và `profit = 100000`. `stockQuantity` ghi tồn kho sau thao tác đặt hoặc cập nhật dòng đơn. Dashboard cộng theo báo cáo TH6 có `historicalPrices = true` và hiển thị cảnh báo nếu có đơn `completed` còn thiếu báo cáo hoặc báo cáo TH5 chưa xác minh.
 
@@ -152,14 +152,21 @@ Script HTTP tạo MySQL riêng theo mặc định ở cổng 13306 và dùng c�
 | Order | Thành công | 3 | 0 | 0 | 0 |
 | Reporting | Thành công | 3 | 0 | 0 | 0 |
 
-- HTTP trên MySQL 8.0.46 cô lập. 17 nhóm kiểm thử qua, gồm mua đồng thời, bù trừ sau lỗi lưu đơn, báo cáo dùng giá lịch sử và khôi phục sau khi dừng Product hoặc Reporting.
+- HTTP trên MySQL 8.0.46 cô lập. 20 nhóm kiểm thử qua, gồm mua đồng thời, bù trừ sau lỗi lưu đơn, khôi phục sau khi dừng dịch vụ, payload TH4, đơn TH4 lưu từ trước khi nâng cấp và báo cáo TH5.
 - Newman. 50 HTTP request, 79 assertion qua, 0 thất bại.
 - Chrome headless. Luồng đăng ký, đăng nhập, chọn số lượng, giỏ hàng, đặt đơn, hoàn thành, xem báo cáo thực và đăng xuất đều qua. Kiểm tra thêm kích thước màn hình 390 px.
 - Windows. `start-all.ps1 -SkipBuild` đã khởi động đủ bốn API và frontend. Chạy SQL demo lần thứ hai vẫn có đúng ba sản phẩm. Migration thủ công chưa chạy trên dữ liệu hiện hữu.
 
+## Tương thích TH4 và TH5
+
+- TH4 có thể gửi payload camelCase cũ mà không có `Idempotency-Key`. Có thể đặt hàng với sản phẩm thiếu giá vốn và gọi trực tiếp `PUT /orders/{id}` với `completed` từ `pending`. Product vẫn kiểm tra và trừ kho cho đơn mới. Với đơn tồn từ trước khi triển khai, bước hoàn thành trực tiếp chỉ trừ phần chưa từng được giữ kho.
+- Khi đơn còn `pending`, client TH4 có thể thêm một dòng riêng cho sản phẩm đã xuất hiện, sửa dòng hoặc xóa dòng theo ID. Có thể xóa đơn không có khóa checkout theo API cũ. Xóa đơn chờ hoặc đã thanh toán chưa giao hoàn kho. Xóa đơn đã hoàn thành giữ nguyên lượng hàng đã bán. Báo cáo đã tạo được quản lý qua API Reporting.
+- Đường đi hoàn thành trực tiếp vẫn cho phép client TH5 chủ động tạo báo cáo bằng `POST /reports/orders` hoặc `POST /reports/products`. Nếu thiếu giá vốn lúc đặt hàng, API báo cáo TH5 dùng giá vốn danh mục làm ước tính và trả `historicalPrices=false` trong báo cáo đơn lẫn dòng sản phẩm. Thiếu cả hai nguồn giá vốn trả `422`. Các báo cáo này vẫn đọc và xóa được qua API TH5. Tổng hợp và dashboard TH6 chỉ dùng báo cáo có `historicalPrices=true`.
+- Với collection TH4 gốc, thay các ID ví dụ bằng ID phản hồi và chạy các thao tác sửa chi tiết trước khi hoàn thành đơn. Script HTTP chạy lại các request TH4/TH5 tương ứng trên schema thử nghiệm.
+
 ## Thay đổi so với TH5 và giới hạn
 
-- Product giữ CRUD và giá vốn nullable cho dữ liệu cũ. Đơn mới cần giá vốn hợp lệ, kể cả giá vốn 0 do người quản lý nhập. TH6 lưu giá bán và giá vốn trên `order_items`. Đơn TH5 thiếu giá vốn lịch sử trả `422` khi tạo báo cáo mới. Các báo cáo TH5 đã có vẫn tra cứu bằng API chi tiết. Dashboard và tổng hợp sản phẩm chỉ tính bản ghi đã xác minh giá lịch sử.
+- Đơn TH6 có `Idempotency-Key` cần giá vốn hợp lệ, kể cả giá vốn 0 do người quản lý nhập. TH6 lưu giá bán và giá vốn trên `order_items`. Dashboard và tổng hợp sản phẩm chỉ tính bản ghi có giá vốn lịch sử.
 - Product dùng giao dịch cục bộ, khóa hàng theo ID và nhật ký UUID để tránh bán vượt tồn. Order gọi hoàn tác qua REST nếu giao dịch lưu đơn rollback. Nếu mất kết nối khi hoàn tác hoặc tiến trình dừng giữa hai dịch vụ, cần đối soát mã UUID trong log rồi gọi lại thao tác hoàn tác khi đã xác minh kết quả ghi đơn. Việc hoàn tác cũng có thể xung đột nếu số lượng vừa hoàn được người khác mua trước.
 - Reporting dùng khóa duy nhất theo đơn và trả cùng bản ghi khi gọi lại. Đồng bộ báo cáo diễn ra sau commit đơn. Lỗi đồng bộ cần gửi lại yêu cầu với một token còn hiệu lực.
 - Xác thực opaque token TH4 giữ nguyên. Đăng xuất xóa token từ frontend. Các tài khoản demo hiện dùng cùng tập quyền API. Token vẫn hiệu lực ở server đến khi hết hạn. Thanh toán và vận chuyển được giả lập qua chuyển trạng thái.

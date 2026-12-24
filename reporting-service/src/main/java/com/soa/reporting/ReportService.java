@@ -33,9 +33,10 @@ public class ReportService {
                             BigDecimal totalProfit, boolean historicalPrices, List<ProductView> products) {}
     public record ProductView(Integer id, Integer orderReportId, Integer productId, Integer totalSold,
                               BigDecimal revenue, BigDecimal cost, BigDecimal profit,
-                              Integer stockQuantity, String productName) {}
+                              Integer stockQuantity, String productName, boolean historicalPrices) {}
     public record ProductSummary(Integer productId, String productName, long totalSold, BigDecimal revenue,
                                  BigDecimal cost, BigDecimal profit) {}
+    private record PreparedReport(List<ProductReport> lines, boolean historicalPrices) {}
     public record ReportResult<T>(T body, boolean created) {}
 
     @Transactional(readOnly = true)
@@ -50,12 +51,15 @@ public class ReportService {
 
     @Transactional(readOnly = true)
     public List<ProductView> listProducts() {
-        return products.findAll().stream().map(this::view).toList();
+        var historicalOrders = orders.findAll().stream().filter(order -> Boolean.TRUE.equals(order.historicalPrices))
+                .map(order -> order.id).collect(java.util.stream.Collectors.toSet());
+        return products.findAll().stream().map(line -> view(line, historicalOrders.contains(line.orderReportId))).toList();
     }
 
     @Transactional(readOnly = true)
     public ProductView getProduct(Integer id) {
-        return view(product(id));
+        ProductReport line = product(id);
+        return view(line, Boolean.TRUE.equals(order(line.orderReportId).historicalPrices));
     }
 
     @Transactional(readOnly = true)
@@ -90,16 +94,12 @@ public class ReportService {
         }
         Optional<OrderView> previous = existing(orderId);
         if (previous.isPresent()) {
-            OrderView snapshot = previous.get();
-            if (!snapshot.historicalPrices()) {
-                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
-                        "Báo cáo TH5 chưa xác minh giá vốn tại thời điểm đặt đơn");
-            }
-            return new ReportResult<>(snapshot, false);
+            return new ReportResult<>(previous.get(), false);
         }
 
         UpstreamClient.Order source = upstream.order(orderId, bearer);
-        List<ProductReport> lines = prepare(source);
+        PreparedReport prepared = prepare(source, bearer);
+        List<ProductReport> lines = prepared.lines();
         if (productId != null && lines.stream().noneMatch(line -> line.productId.equals(productId))) {
             throw missingProduct();
         }
@@ -113,7 +113,7 @@ public class ReportService {
             return transactions.execute(status -> {
                 OrderReport report = new OrderReport();
                 report.orderId = orderId;
-                report.historicalPrices = true;
+                report.historicalPrices = prepared.historicalPrices();
                 report.totalRevenue = revenue;
                 report.totalCost = cost;
                 report.totalProfit = revenue.subtract(cost);
@@ -128,7 +128,7 @@ public class ReportService {
         }
     }
 
-    private List<ProductReport> prepare(UpstreamClient.Order order) {
+    private PreparedReport prepare(UpstreamClient.Order order, String bearer) {
         if (!"completed".equals(order.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "Chỉ báo cáo đơn hàng completed");
         }
@@ -136,14 +136,22 @@ public class ReportService {
             throw bad("Đơn hàng không có sản phẩm");
         }
         Map<Integer, ProductReport> result = new LinkedHashMap<>();
+        Map<Integer, UpstreamClient.Product> catalog = new HashMap<>();
         for (UpstreamClient.Item item : order.items()) {
             if (item == null || item.productId() == null || item.quantity() == null || item.quantity() <= 0
                     || item.unitPrice() == null || item.unitPrice().signum() < 0) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "Chi tiết đơn hàng không hợp lệ");
             }
-            if (item.unitCost() == null || item.unitCost().signum() < 0) {
+            BigDecimal unitCost = item.unitCost();
+            Integer stockQuantity = item.stockAfter();
+            if (unitCost == null) {
+                var product = catalog.computeIfAbsent(item.productId(), id -> upstream.product(id, bearer));
+                unitCost = product == null ? null : product.costPrice();
+                stockQuantity = product == null ? null : product.quantity();
+            }
+            if (unitCost == null || unitCost.signum() < 0) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
-                        "Đơn #" + order.id() + " thiếu giá vốn lịch sử của sản phẩm " + item.productId());
+                        "Đơn #" + order.id() + " thiếu giá vốn của sản phẩm " + item.productId());
             }
             ProductReport line = result.computeIfAbsent(item.productId(), id -> {
                 ProductReport product = new ProductReport();
@@ -157,11 +165,11 @@ public class ReportService {
             BigDecimal quantity = BigDecimal.valueOf(item.quantity());
             line.totalSold = Math.addExact(line.totalSold, item.quantity());
             line.revenue = line.revenue.add(item.unitPrice().multiply(quantity));
-            line.cost = line.cost.add(item.unitCost().multiply(quantity));
+            line.cost = line.cost.add(unitCost.multiply(quantity));
             line.profit = line.revenue.subtract(line.cost);
-            line.stockQuantity = item.stockAfter();
+            line.stockQuantity = stockQuantity;
         }
-        return List.copyOf(result.values());
+        return new PreparedReport(List.copyOf(result.values()), catalog.isEmpty());
     }
 
     @Transactional
@@ -203,14 +211,15 @@ public class ReportService {
     }
 
     private OrderView view(OrderReport order) {
+        boolean historicalPrices = Boolean.TRUE.equals(order.historicalPrices);
         return new OrderView(order.id, order.orderId, order.totalRevenue, order.totalCost, order.totalProfit,
-                Boolean.TRUE.equals(order.historicalPrices),
-                products.findByOrderReportId(order.id).stream().map(this::view).toList());
+                historicalPrices, products.findByOrderReportId(order.id).stream()
+                        .map(line -> view(line, historicalPrices)).toList());
     }
 
-    private ProductView view(ProductReport product) {
+    private ProductView view(ProductReport product, boolean historicalPrices) {
         return new ProductView(product.id, product.orderReportId, product.productId, product.totalSold,
-                product.revenue, product.cost, product.profit, product.stockQuantity, product.productName);
+                product.revenue, product.cost, product.profit, product.stockQuantity, product.productName, historicalPrices);
     }
 
     private ApiException bad(String message) {

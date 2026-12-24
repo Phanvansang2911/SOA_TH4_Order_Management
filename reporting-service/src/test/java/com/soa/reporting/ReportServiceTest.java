@@ -66,8 +66,10 @@ class ReportServiceTest {
 
         assertThat(reports.getOrder(legacy.id).historicalPrices()).isFalse();
         assertThat(reports.summarizeProducts()).noneMatch(row -> row.productId() == 999);
-        assertThatThrownBy(() -> reports.createOrder(301, BEARER)).isInstanceOfSatisfying(ApiException.class,
-                failure -> assertThat(failure.status.value()).isEqualTo(422));
+        assertThat(reports.createOrder(301, BEARER).body().id()).isEqualTo(legacy.id);
+        assertThat(reports.createProduct(301, 999, BEARER).body().id()).isEqualTo(line.id);
+        assertThat(reports.getProduct(line.id).historicalPrices()).isFalse();
+        verifyNoInteractions(upstream);
     }
 
     private UpstreamClient.Order order(int id, String status, String cost) {

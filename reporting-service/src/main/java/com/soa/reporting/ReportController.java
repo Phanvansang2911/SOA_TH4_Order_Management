@@ -28,11 +28,11 @@ public class ReportController {
     }
 
     @PostMapping("/orders")
-    @Operation(summary = "Ghi báo cáo đơn và các sản phẩm theo giá đã lưu")
+    @Operation(summary = "Ghi báo cáo đơn và các sản phẩm", description = "Báo cáo dùng giá vốn danh mục cho đơn TH5 được đánh dấu historicalPrices=false.")
     @ApiResponse(responseCode = "201", description = "Đã tạo báo cáo")
     @ApiResponse(responseCode = "200", description = "Trả lại báo cáo đã có")
     @ApiResponse(responseCode = "409", description = "Đơn chưa hoàn thành hoặc tổng tiền xung đột")
-    @ApiResponse(responseCode = "422", description = "Đơn cũ thiếu giá vốn lịch sử")
+    @ApiResponse(responseCode = "422", description = "Thiếu giá vốn lịch sử và giá vốn danh mục")
     public ResponseEntity<ReportService.OrderView> createOrder(@RequestBody ReportService.CreateOrderInput input,
             @Parameter(hidden = true) @RequestHeader("Authorization") String bearer) {
         return response(service.createOrder(input.orderId(), bearer));
@@ -66,7 +66,7 @@ public class ReportController {
     @ApiResponse(responseCode = "201", description = "Đã tạo báo cáo đơn kèm các sản phẩm")
     @ApiResponse(responseCode = "404", description = "Sản phẩm không có trong đơn")
     @ApiResponse(responseCode = "409", description = "Đơn chưa hoàn thành")
-    @ApiResponse(responseCode = "422", description = "Đơn cũ thiếu giá vốn lịch sử")
+    @ApiResponse(responseCode = "422", description = "Thiếu giá vốn lịch sử và giá vốn danh mục")
     public ResponseEntity<ReportService.ProductView> createProduct(@RequestBody ReportService.CreateProductInput input,
             @Parameter(hidden = true) @RequestHeader("Authorization") String bearer) {
         return response(service.createProduct(input.orderId(), input.productId(), bearer));

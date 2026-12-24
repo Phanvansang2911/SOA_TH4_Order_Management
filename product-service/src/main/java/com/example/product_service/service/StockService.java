@@ -28,6 +28,11 @@ public class StockService {
 
     @Transactional
     public List<StockLine> apply(UUID key, Map<Integer, Integer> changes) {
+        return apply(key, changes, false);
+    }
+
+    @Transactional
+    public List<StockLine> apply(UUID key, Map<Integer, Integer> changes, boolean allowMissingCost) {
         if (changes == null || changes.isEmpty() || changes.entrySet().stream().anyMatch(e ->
                 e.getKey() == null || e.getKey() <= 0 || e.getValue() == null
                         || e.getValue() == 0 || e.getValue() == Integer.MIN_VALUE)) {
@@ -43,11 +48,18 @@ public class StockService {
             if (!original.equals(changes)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã thao tác đã được dùng với số lượng khác");
             }
+            if (!allowMissingCost) {
+                operation.lines.stream().filter(line -> line.change() < 0)
+                        .forEach(line -> requireCost(line.productId(), line.costPrice()));
+            }
             return List.copyOf(operation.lines);
         }
 
         new TreeMap<>(changes).forEach((id, change) -> {
             Product product = adjust(id, change, false);
+            if (change < 0 && !allowMissingCost) {
+                requireCost(id, product.getCostPrice());
+            }
             operation.lines.add(new StockLine(id, change, product.getName(),
                     product.getPrice(), product.getCostPrice(), product.getQuantity()));
         });
@@ -72,16 +84,19 @@ public class StockService {
         return operations.findById(id).orElseThrow();
     }
 
+    private void requireCost(int id, java.math.BigDecimal cost) {
+        if (cost == null || cost.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Sản phẩm " + id + " chưa có giá vốn hợp lệ");
+        }
+    }
+
     private Product adjust(int id, int change, boolean undo) {
         Product product = products.lockById(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm " + id));
         if (change < 0 && !undo) {
             if (product.isArchived()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy sản phẩm " + id);
-            }
-            if (product.getCostPrice() == null || product.getCostPrice().signum() < 0) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                        "Sản phẩm " + id + " chưa có giá vốn hợp lệ");
             }
         }
         long updated = (long) (product.getQuantity() == null ? 0 : product.getQuantity()) + change;

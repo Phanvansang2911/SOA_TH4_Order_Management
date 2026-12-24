@@ -19,7 +19,7 @@ public class StockController {
         this.stock = stock;
     }
 
-    public record Changes(Map<Integer, Integer> changes) {}
+    public record Changes(Map<Integer, Integer> changes, boolean allowMissingCost) {}
 
     @PutMapping("/{key}")
     @Operation(summary = "Điều chỉnh tồn kho nguyên tử theo UUID")
@@ -28,7 +28,7 @@ public class StockController {
     @ApiResponse(responseCode = "409", description = "Thiếu tồn kho hoặc dữ liệu xung đột")
     @ApiResponse(responseCode = "422", description = "Chưa có giá vốn")
     public List<StockLine> apply(@PathVariable UUID key, @RequestBody Changes body) {
-        return stock.apply(key, body.changes());
+        return stock.apply(key, body.changes(), body.allowMissingCost());
     }
 
     @DeleteMapping("/{key}")

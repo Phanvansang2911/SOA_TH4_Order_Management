@@ -47,6 +47,7 @@ public class OrderService {
                                BigDecimal unitCost, Integer stockAfter) {}
     public record OrderResponse(Integer id, String customerName, String customerEmail, BigDecimal totalAmount,
                                 String status, LocalDateTime createdAt, LocalDateTime updatedAt, List<ItemResponse> items) {}
+    public record StatusChange(OrderResponse order, boolean synchronizeReport) {}
     public record Checkout(OrderResponse order, boolean created) {}
 
     @Transactional(readOnly = true)
@@ -77,7 +78,7 @@ public class OrderService {
 
         Map<Integer, Integer> changes = new TreeMap<>();
         counts.forEach((id, quantity) -> changes.put(id, -quantity));
-        var snapshots = products.adjust(changes, bearer);
+        var snapshots = products.adjust(changes, bearer, key == null);
         List<OrderItem> prepared = new ArrayList<>();
         counts.forEach((id, quantity) -> {
             OrderItem item = new OrderItem();
@@ -104,21 +105,25 @@ public class OrderService {
         return new Checkout(response(order), false);
     }
 
-    public OrderResponse changeStatus(Integer id, StatusInput body, String bearer) {
+    public StatusChange changeStatus(Integer id, StatusInput body, String bearer) {
         String next = body == null ? null : body.status();
         if (next == null || !TRANSITIONS.containsKey(next)) {
             throw bad("Trạng thái đơn hàng không hợp lệ");
         }
         OrderEntity order = lock(id);
         if (next.equals(order.status)) {
-            return response(order);
+            return statusResult(response(order), Boolean.TRUE.equals(order.legacyCompletion));
         }
-        if (!TRANSITIONS.getOrDefault(order.status, Set.of()).contains(next)) {
+        boolean shortcut = order.checkoutKey == null && "pending".equals(order.status) && "completed".equals(next);
+        if (!shortcut && !TRANSITIONS.getOrDefault(order.status, Set.of()).contains(next)) {
             throw conflict("Không thể chuyển từ " + order.status + " sang " + next);
         }
 
         if ("cancelled".equals(next)) {
             restore(order.id, bearer);
+        } else if (shortcut) {
+            reserveLegacyItems(id, bearer);
+            order.legacyCompletion = true;
         } else {
             var lines = items.findByOrderId(id);
             if (lines.isEmpty() || lines.stream().anyMatch(line -> !reserved(line))) {
@@ -126,7 +131,23 @@ public class OrderService {
             }
         }
         order.status = next;
-        return responseAfterFlush(order);
+        return statusResult(responseAfterFlush(order), shortcut);
+    }
+
+    private StatusChange statusResult(OrderResponse order, boolean shortcut) {
+        return new StatusChange(order, !shortcut && "completed".equals(order.status()) && !order.items().isEmpty()
+                && order.items().stream().allMatch(line -> line.unitCost() != null));
+    }
+
+    private void reserveLegacyItems(Integer orderId, String bearer) {
+        var remaining = items.findByOrderId(orderId).stream().filter(line -> !reserved(line)).toList();
+        var changes = remaining.stream()
+                .collect(Collectors.toMap(line -> line.productId, line -> -line.quantity, Math::addExact));
+        var stock = products.adjust(changes, bearer, true);
+        for (OrderItem item : remaining) {
+            item.stockReserved = true;
+            item.stockAfter = stock.get(item.productId).quantity();
+        }
     }
 
     public void delete(Integer id, String bearer) {
@@ -135,10 +156,8 @@ public class OrderService {
         if (order.checkoutKey != null) {
             throw conflict("Đơn có mã chống tạo trùng có thể hủy và giữ lịch sử");
         }
-        if ("pending".equals(order.status)) {
+        if ("pending".equals(order.status) || "paid".equals(order.status)) {
             restore(id, bearer);
-        } else if (!"cancelled".equals(order.status)) {
-            throw conflict("Chỉ xóa đơn đang chờ hoặc đã hủy");
         }
         items.deleteByOrderId(id);
         orders.delete(order);
@@ -161,8 +180,9 @@ public class OrderService {
         validateItem(input.productId(), input.quantity());
         OrderEntity order = lock(input.orderId());
         pending(order);
-        ensureDistinct(order.id, input.productId(), null);
-        var snapshot = products.adjust(Map.of(input.productId(), -input.quantity()), bearer).get(input.productId());
+        ensureDistinct(order, input.productId(), null);
+        var snapshot = products.adjust(Map.of(input.productId(), -input.quantity()), bearer,
+                order.checkoutKey == null).get(input.productId());
         OrderItem item = new OrderItem();
         item.orderId = order.id;
         apply(item, snapshot, input.quantity());
@@ -179,7 +199,7 @@ public class OrderService {
         OrderEntity order = lock(itemOrderId(id));
         pending(order);
         OrderItem old = item(id);
-        ensureDistinct(order.id, input.productId(), id);
+        ensureDistinct(order, input.productId(), id);
 
         Map<Integer, Integer> changes = new TreeMap<>();
         if (reserved(old)) {
@@ -187,7 +207,7 @@ public class OrderService {
         }
         changes.merge(input.productId(), -input.quantity(), Integer::sum);
         changes.values().removeIf(quantity -> quantity == 0);
-        var snapshots = products.adjust(changes, bearer);
+        var snapshots = products.adjust(changes, bearer, order.checkoutKey == null);
         if (reserved(old) && old.productId.equals(input.productId())) {
             old.quantity = input.quantity();
             old.totalPrice = lineTotal(old);
@@ -259,8 +279,8 @@ public class OrderService {
 
     private BigDecimal lineTotal(OrderItem item) {
         BigDecimal amount = item.unitPrice.multiply(BigDecimal.valueOf(item.quantity));
-        BigDecimal cost = item.unitCost.multiply(BigDecimal.valueOf(item.quantity));
-        if (amount.compareTo(MAX_TOTAL) > 0 || cost.compareTo(MAX_TOTAL) > 0) {
+        if (amount.compareTo(MAX_TOTAL) > 0 || item.unitCost != null
+                && item.unitCost.multiply(BigDecimal.valueOf(item.quantity)).compareTo(MAX_TOTAL) > 0) {
             throw bad("Thành tiền hoặc giá vốn vượt giới hạn");
         }
         return amount;
@@ -287,8 +307,8 @@ public class OrderService {
         return Boolean.TRUE.equals(item.stockReserved);
     }
 
-    private void ensureDistinct(Integer orderId, Integer productId, Integer itemId) {
-        if (items.findByOrderId(orderId).stream().anyMatch(item ->
+    private void ensureDistinct(OrderEntity order, Integer productId, Integer itemId) {
+        if (order.checkoutKey != null && items.findByOrderId(order.id).stream().anyMatch(item ->
                 item.productId.equals(productId) && !item.id.equals(itemId))) {
             throw conflict("Sản phẩm đã có trong đơn. Hãy sửa số lượng của dòng hiện tại.");
         }

@@ -59,12 +59,12 @@ public class OrderController {
     @ApiResponse(responseCode = "422", description = "Thiếu dữ liệu giá vốn để tạo báo cáo")
     public OrderService.OrderResponse status(@PathVariable Integer id, @RequestBody OrderService.StatusInput body,
             @Parameter(hidden = true) @RequestHeader("Authorization") String bearer) {
-        OrderService.OrderResponse order = service.changeStatus(id, body, bearer);
-        if ("completed".equals(order.status())) {
+        OrderService.StatusChange change = service.changeStatus(id, body, bearer);
+        if (change.synchronizeReport()) {
             // The report reads this order over REST, so the status must already be committed.
             reporting.sync(id, bearer);
         }
-        return order;
+        return change.order();
     }
 
     @DeleteMapping("/orders/{id}")
