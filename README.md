@@ -1,85 +1,25 @@
-# SOA - Bài thực hành 4: Order Management
+# SOA · Bài thực hành số 6
 
-Ba Spring Boot services độc lập, ba cổng và ba database MySQL riêng.
+Đăng nhập, mua hàng, theo dõi tồn kho và xem báo cáo bán hàng qua bốn Spring Boot services độc lập. Frontend tiếng Việt chạy tại [Quầy hàng](http://127.0.0.1:3004).
 
-| Service | Port | Database | Vai trò |
-|---|---:|---|---|
-| auth-service | 3000 | auth_db | Register, login, kiểm tra Bearer token |
-| product-service | 3001 | product_db | CRUD sản phẩm (giữ code bài trước) |
-| order-service | 3002 | order_db | CRUD đơn hàng và chi tiết, kiểm tra tồn kho qua REST |
+| Dịch vụ | Cổng | Database |
+| --- | ---: | --- |
+| Auth | 3000 | `auth_db` |
+| Product | 3001 | `product_db` |
+| Order | 3002 | `order_db` |
+| Reporting | 3003 | `report_db` |
 
-## Chuẩn bị
-- Java 17+ (đã thiết kế với Spring Boot 4.1.1), Maven, MySQL 8, Postman.
-- Trong MySQL Workbench chạy `database/create_databases.sql`.
-- Mở PowerShell mới và đặt thông tin DB (cần đặt cho từng terminal chạy service):
-  ```powershell
-  $env:DB_USERNAME = "root"
-  $env:DB_PASSWORD = Read-Host "MySQL password"
-  ```
-  Hoặc cấu hình biến môi trường của Windows vĩnh viễn (không ghi mật khẩu vào mã nguồn).
+## Chạy trên Windows
 
-## Khởi chạy: mở 3 terminal riêng
-Trong mỗi terminal đặt `DB_USERNAME` và `DB_PASSWORD` như trên, sau đó:
+1. Cài Java 17+, Maven, MySQL 8 và Python 3. Chạy [script tạo schema](database/create_databases.sql) trong MySQL Workbench.
+2. Từ thư mục gốc chạy `$env:DB_USERNAME = 'root'` rồi `.\start-all.ps1`. Script hỏi mật khẩu MySQL nếu chưa có trong môi trường.
+3. Sau khi Product chạy, thực thi [SQL dữ liệu demo](database/th6_demo.sql). Mở [frontend](http://127.0.0.1:3004) để đăng ký và mua hàng.
+4. Dùng [Postman Collection](postman/SOA_TH6_Integration.postman_collection.json) cùng [Environment](postman/SOA_TH6_Local.postman_environment.json) để kiểm thử. Swagger UI ở `/swagger-ui.html` trên mỗi backend.
 
-```powershell
-cd auth-service
-mvn spring-boot:run
-```
+[Hướng dẫn TH6](docs/TH6_GUIDE.md) có sơ đồ kiến trúc, hợp đồng API, cách nâng cấp schema TH5, hướng dẫn demo và kết quả kiểm thử.
 
-```powershell
-cd product-service
-mvn spring-boot:run
-```
+## Final Verification · PASS
 
-```powershell
-cd order-service
-mvn spring-boot:run
-```
+Lần chạy PowerShell ngoài sandbox ghi nhận Maven `verify` thành công cho 4/4 dịch vụ, 14/14 test PASS và 20/20 nhóm HTTP PASS trên MySQL cô lập, gồm hồi quy TH4 và TH5. Newman qua API thật đạt 16 request và 16 assertion cho TH4, 50 request và 79 assertion cho TH6. Tổng cộng 66 request, 95 assertion và 0 thất bại. Chrome E2E đã qua luồng mua hàng, xem báo cáo thực, kiểm tra giao diện di động và đăng xuất.
 
-Các lệnh `cd` tính từ thư mục gốc; mở mỗi terminal tại thư mục gốc.
-
-## Kiểm thử Postman
-1. `POST http://localhost:3000/register`, JSON: `{"email":"student@example.com","password":"Password123!"}` -> 201.
-2. `POST http://localhost:3000/login`, cùng JSON -> 200 `access_token`.
-3. Các yêu cầu Product/Order đều có header `Authorization: Bearer <access_token>`.
-4. `POST http://localhost:3001/products`, JSON: `{"name":"Ban phim","description":"Co","price":250000,"quantity":10}` -> 201. Ghi lại id sản phẩm.
-5. `POST http://localhost:3002/orders`, JSON:
-   ```json
-   {"customerName":"Nguyen Van A","customerEmail":"a@example.com","items":[{"productId":1,"quantity":2}]}
-   ```
-   Đổi `productId` theo bước 4. -> 201, tự chốt giá tại thời điểm đặt, tổng 500000 nếu giá giữ nguyên.
-6. `GET http://localhost:3002/orders` -> 200. `GET /orders/{id}` -> 200.
-7. `PUT http://localhost:3002/orders/1` body `{"status":"completed"}` -> 200.
-8. `GET /order_items`, `GET /order_items/{id}`, `POST /order_items`, `PUT /order_items/{id}`, `DELETE /order_items/{id}`.
-9. Tạo đơn với `quantity` > `Product.quantity` -> 409; token sai -> 401; tắt Product Service -> 503.
-
-## Toàn bộ endpoint
-- Auth: `POST /register`, `POST /login`, `GET /auth`.
-- Products: `GET /products`, `GET /products/{id}`, `POST /products`, `PUT /products/{id}`, `DELETE /products/{id}`.
-- Orders: `GET /orders`, `GET /orders/{id}`, `POST /orders`, `PUT /orders/{id}`, `DELETE /orders/{id}`.
-- Items: `GET /order_items`, `GET /order_items/{id}`, `POST /order_items`, `PUT /order_items/{id}`, `DELETE /order_items/{id}`.
-
-Example for `POST /order_items`: `{"orderId":1,"productId":1,"quantity":1}`.
-Example for `PUT /order_items/1`: `{"productId":1,"quantity":3}`.
-
-## SOA và giới hạn bản thực hành
-- Mỗi service lưu bảng riêng. `order_items.product_id` chỉ tham chiếu bằng ID, không có foreign key xuyên database.
-- Order Service gọi `GET /products/{id}` qua HTTP và chuyển tiếp token đến Product Service.
-- Order Service kiểm tra tồn kho nhưng **không trừ/giữ tồn kho** vì đề chỉ yêu cầu kiểm tra. Với môi trường thực, cần xử lý reservation/trừ kho nguyên tử, cạnh tranh đồng thời, và nhất quán liên dịch vụ.
-- Mặt hàng lưu tên và giá sản phẩm thời điểm tạo/sửa; sửa giá ở Product Service sau đó không tự đổi giá đơn đã đặt.
-- `order_items` là tên bảng dùng thống nhất với endpoint; phụ lục đề có chỗ ghi `other_items`.
-- `ddl-auto=update` phù hợp demo lớp học, hệ thống thật nên thay bằng migration Flyway.
-- Token là opaque random token băm SHA-256 trong Auth DB, hiệu lực 8 giờ, không phải JWT. Password BCrypt. Cần bổ sung phân quyền, logout, rate-limit, HTTPS cho môi trường thật.
-- Không upload file `.env`, mật khẩu, IDE cache, `target/` lên GitHub.
-
-## GitHub
-Tạo repository trống trên GitHub (ví dụ `soa-th4-order-management`). Tại thư mục gốc:
-```powershell
-git init
-git add .
-git commit -m "feat: implement SOA TH4 auth product and order services"
-git branch -M main
-git remote add origin https://github.com/<YOUR_USERNAME>/soa-th4-order-management.git
-git push -u origin main
-```
-Thay `<YOUR_USERNAME>` bằng tài khoản GitHub của mày; không dùng repository Rental Property của nhóm.
+Log cục bộ của TH4 nằm tại `target/th6-e2e-iefep0gv` và của TH6 tại `target/th6-e2e-l2o3tlp0`. Database MySQL hiện hữu được giữ nguyên. [Kết quả và lệnh PowerShell cho Newman TH4](docs/TH6_GUIDE.md#kết-quả-chạy)

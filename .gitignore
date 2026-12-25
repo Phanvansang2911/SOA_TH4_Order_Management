@@ -5,4 +5,8 @@
 **/.project
 **/.DS_Store
 .env
+.env.*
+!.env.example
+*.postman_environment.json
+!postman/SOA_TH6_Local.postman_environment.json
 *.log

@@ -1,6 +1,7 @@
 package com.example.product_service.model;
 
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
@@ -91,6 +92,14 @@ public class Product {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column
+    private Boolean archived;
+
+    @JsonIgnore
+    public boolean isArchived() { return Boolean.TRUE.equals(archived); }
+
+    public void archive() { archived = true; }
+
     @PrePersist
     void onCreate() {
         createdAt = LocalDateTime.now();
@@ -102,5 +111,4 @@ public class Product {
         updatedAt = LocalDateTime.now();
     }
 
-    // Getter & Setter: chuột phải → Generate → Getter and Setter → chọn tất cả
 }

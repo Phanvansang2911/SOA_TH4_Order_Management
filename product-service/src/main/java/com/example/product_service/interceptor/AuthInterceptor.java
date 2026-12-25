@@ -6,9 +6,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 @Component
@@ -17,12 +17,19 @@ public class AuthInterceptor implements HandlerInterceptor {
     @Value("${auth.service.url}")
     private String authUrl;
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
+
+    public AuthInterceptor(RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
 
     @Override
     public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler)
             throws Exception {
 
+        if (CorsUtils.isPreFlightRequest(req)) {
+            return true;
+        }
         String header = req.getHeader("Authorization");
         if (header == null || !header.startsWith("Bearer ")) {
             sendError(res, 401, "Thiếu token");

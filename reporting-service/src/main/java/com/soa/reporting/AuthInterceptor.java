@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.*;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.io.IOException;
@@ -17,7 +18,8 @@ public class AuthInterceptor implements HandlerInterceptor {
  @Value("${auth.service.url}")
  private String authUrl;
 
- private final RestTemplate http = new RestTemplate();
+ private final RestTemplate http;
+ public AuthInterceptor(RestTemplate http){this.http=http;}
 
  @Override
  public boolean preHandle(
@@ -25,6 +27,9 @@ public class AuthInterceptor implements HandlerInterceptor {
          HttpServletResponse res,
          Object handler) throws IOException {
 
+  if (CorsUtils.isPreFlightRequest(req)) {
+      return true;
+  }
   String bearer = req.getHeader("Authorization");
 
   if (bearer == null ||

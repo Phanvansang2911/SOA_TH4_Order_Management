@@ -7,6 +7,9 @@ import java.math.BigDecimal;
  @Column(name="product_id",nullable=false) public Integer productId;
  @Column(name="product_name",nullable=false) public String productName;
  @Column(nullable=false) public Integer quantity;
- @Column(name="unit_price",nullable=false,precision=10,scale=2) public BigDecimal unitPrice;
- @Column(name="total_price",nullable=false,precision=10,scale=2) public BigDecimal totalPrice;
+ @Column(name="unit_price",nullable=false,precision=18,scale=2) public BigDecimal unitPrice;
+ @Column(name="unit_cost",precision=18,scale=2) public BigDecimal unitCost;
+ @Column(name="stock_after") public Integer stockAfter;
+ @Column(name="stock_reserved") public Boolean stockReserved;
+ @Column(name="total_price",nullable=false,precision=18,scale=2) public BigDecimal totalPrice;
 }

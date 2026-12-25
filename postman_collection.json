@@ -2,7 +2,7 @@
   "info": {
     "name": "SOA TH4 Auth Product Order",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Import, set collection variable token from /login access_token; productId/orderId should match created IDs."
+    "description": "Run in order on a demo database. The collection creates its own temporary credentials, product and order, and uses the returned IDs."
   },
   "variable": [
     {
@@ -21,25 +21,43 @@
             "value": "application/json"
           }
         ],
-        "url": {
-          "raw": "http://localhost:3000/register",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "register"
-          ]
-        },
+        "url": "http://localhost:3000/register",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"email\": \"student@example.com\",\n  \"password\": \"Password123!\"\n}",
+          "raw": "{\n  \"email\": \"{{th4_email}}\",\n  \"password\": \"{{th4_password}}\"\n}",
           "options": {
             "raw": {
               "language": "json"
             }
           }
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"th4_email\", pm.variables.replaceIn(\"{{$guid}}\") + \"@example.com\");",
+              "pm.collectionVariables.set(\"th4_password\", pm.variables.replaceIn(\"{{$guid}}\"));",
+              "pm.collectionVariables.unset(\"token\");",
+              "pm.collectionVariables.unset(\"th4_product_id\");",
+              "pm.collectionVariables.unset(\"th4_order_id\");",
+              "pm.collectionVariables.unset(\"th4_first_item_id\");",
+              "pm.collectionVariables.unset(\"th4_added_item_id\");"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "02 Login",
@@ -51,40 +69,39 @@
             "value": "application/json"
           }
         ],
-        "url": {
-          "raw": "http://localhost:3000/login",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "login"
-          ]
-        },
+        "url": "http://localhost:3000/login",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"email\": \"student@example.com\",\n  \"password\": \"Password123!\"\n}",
+          "raw": "{\n  \"email\": \"{{th4_email}}\",\n  \"password\": \"{{th4_password}}\"\n}",
           "options": {
             "raw": {
               "language": "json"
             }
           }
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "    pm.collectionVariables.set(\"token\", pm.response.json().access_token);",
+              "    pm.collectionVariables.unset(\"th4_password\");",
+              "}"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "03 Verify token",
       "request": {
         "method": "GET",
         "header": [],
-        "url": {
-          "raw": "http://localhost:3000/auth",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "auth"
-          ]
-        },
+        "url": "http://localhost:3000/auth",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -95,7 +112,18 @@
             }
           ]
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "04 Create product",
@@ -107,15 +135,7 @@
             "value": "application/json"
           }
         ],
-        "url": {
-          "raw": "http://localhost:3001/products",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "products"
-          ]
-        },
+        "url": "http://localhost:3001/products",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -135,22 +155,29 @@
             }
           }
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "    const body = pm.response.json();",
+              "    if (Number.isInteger(body.id) && body.id > 0) pm.collectionVariables.set(\"th4_product_id\", body.id);",
+              "}"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "05 List products",
       "request": {
         "method": "GET",
         "header": [],
-        "url": {
-          "raw": "http://localhost:3001/products",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "products"
-          ]
-        },
+        "url": "http://localhost:3001/products",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -161,7 +188,18 @@
             }
           ]
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "06 Create order",
@@ -173,15 +211,7 @@
             "value": "application/json"
           }
         ],
-        "url": {
-          "raw": "http://localhost:3002/orders",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "orders"
-          ]
-        },
+        "url": "http://localhost:3002/orders",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -194,29 +224,37 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"customerName\": \"Nguyen Van A\",\n  \"customerEmail\": \"a@example.com\",\n  \"items\": [\n    {\n      \"productId\": 1,\n      \"quantity\": 2\n    }\n  ]\n}",
+          "raw": "{\n  \"customerName\": \"Nguyen Van A\",\n  \"customerEmail\": \"a@example.com\",\n  \"items\": [\n    {\n      \"productId\": {{th4_product_id}},\n      \"quantity\": 2\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
             }
           }
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "    const body = pm.response.json();",
+              "    if (Number.isInteger(body.id) && body.id > 0) pm.collectionVariables.set(\"th4_order_id\", body.id);",
+              "    if (Number.isInteger(body.items?.[0]?.id) && body.items?.[0]?.id > 0) pm.collectionVariables.set(\"th4_first_item_id\", body.items?.[0]?.id);",
+              "}"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "07 List orders",
       "request": {
         "method": "GET",
         "header": [],
-        "url": {
-          "raw": "http://localhost:3002/orders",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "orders"
-          ]
-        },
+        "url": "http://localhost:3002/orders",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -227,23 +265,25 @@
             }
           ]
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "08 Get order",
       "request": {
         "method": "GET",
         "header": [],
-        "url": {
-          "raw": "http://localhost:3002/orders/1",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "orders",
-            "1"
-          ]
-        },
+        "url": "http://localhost:3002/orders/{{th4_order_id}}",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -254,10 +294,126 @@
             }
           ]
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
     },
     {
-      "name": "09 Update order status",
+      "name": "09 List order items",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "http://localhost:3002/order_items",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Get order item",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "http://localhost:3002/order_items/{{th4_first_item_id}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Add order item",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://localhost:3002/order_items",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"orderId\": {{th4_order_id}},\n  \"productId\": {{th4_product_id}},\n  \"quantity\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "    const body = pm.response.json();",
+              "    if (Number.isInteger(body.id) && body.id > 0) pm.collectionVariables.set(\"th4_added_item_id\", body.id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 Edit order item",
       "request": {
         "method": "PUT",
         "header": [
@@ -266,16 +422,79 @@
             "value": "application/json"
           }
         ],
-        "url": {
-          "raw": "http://localhost:3002/orders/1",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "orders",
-            "1"
+        "url": "http://localhost:3002/order_items/{{th4_added_item_id}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
           ]
         },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"productId\": {{th4_product_id}},\n  \"quantity\": 3\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 Delete item",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "http://localhost:3002/order_items/{{th4_added_item_id}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Update order status",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://localhost:3002/orders/{{th4_order_id}}",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -295,184 +514,25 @@
             }
           }
         }
-      }
-    },
-    {
-      "name": "10 List order items",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "http://localhost:3002/order_items",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "order_items"
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{token}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "11 Get order item",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "http://localhost:3002/order_items/1",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "order_items",
-            "1"
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{token}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "12 Add order item",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "http://localhost:3002/order_items",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "order_items"
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{token}}",
-              "type": "string"
-            }
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"orderId\": 1,\n  \"productId\": 1,\n  \"quantity\": 1\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
           }
         }
-      }
-    },
-    {
-      "name": "13 Edit order item",
-      "request": {
-        "method": "PUT",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "http://localhost:3002/order_items/1",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "order_items",
-            "1"
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{token}}",
-              "type": "string"
-            }
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"productId\": 1,\n  \"quantity\": 3\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        }
-      }
-    },
-    {
-      "name": "14 Delete item",
-      "request": {
-        "method": "DELETE",
-        "header": [],
-        "url": {
-          "raw": "http://localhost:3002/order_items/1",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "order_items",
-            "1"
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{token}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
+      ]
     },
     {
       "name": "15 Delete order",
       "request": {
         "method": "DELETE",
         "header": [],
-        "url": {
-          "raw": "http://localhost:3002/orders/1",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "orders",
-            "1"
-          ]
-        },
+        "url": "http://localhost:3002/orders/{{th4_order_id}}",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -483,7 +543,18 @@
             }
           ]
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "16 Insufficient stock test",
@@ -495,15 +566,7 @@
             "value": "application/json"
           }
         ],
-        "url": {
-          "raw": "http://localhost:3002/orders",
-          "host": [
-            "localhost"
-          ],
-          "path": [
-            "orders"
-          ]
-        },
+        "url": "http://localhost:3002/orders",
         "auth": {
           "type": "bearer",
           "bearer": [
@@ -516,14 +579,25 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"customerName\": \"Nguyen Van A\",\n  \"customerEmail\": \"a@example.com\",\n  \"items\": [\n    {\n      \"productId\": 1,\n      \"quantity\": 99999\n    }\n  ]\n}",
+          "raw": "{\n  \"customerName\": \"Nguyen Van A\",\n  \"customerEmail\": \"a@example.com\",\n  \"items\": [\n    {\n      \"productId\": {{th4_product_id}},\n      \"quantity\": 99999\n    }\n  ]\n}",
           "options": {
             "raw": {
               "language": "json"
             }
           }
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
     }
   ]
 }
