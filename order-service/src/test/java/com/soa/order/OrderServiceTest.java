@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
         "spring.datasource.url=jdbc:h2:mem:orders;MODE=MySQL;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa", "spring.datasource.password=", "spring.jpa.hibernate.ddl-auto=create-drop"})
 class OrderServiceTest {
-    private static final String BEARER = "Bearer test";
+    private static final String BEARER = "Bearer " + UUID.randomUUID();
     @Autowired OrderService orders;
     @MockitoBean ProductClient products;
 

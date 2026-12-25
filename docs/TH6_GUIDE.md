@@ -69,7 +69,7 @@ sequenceDiagram
 ## Cơ sở dữ liệu và khởi chạy trên Windows
 
 1. Cài Java 17+, Maven, MySQL 8 và Python 3 để phục vụ file frontend. Dùng MySQL Workbench mở và chạy `database/create_databases.sql`. Ở lần chạy đầu, Hibernate tạo bảng trong từng schema qua `ddl-auto=update`.
-2. Với database TH5 cần kiểm soát DDL, có thể chạy `database/migrations/V6_from_th5.sql` một lần trước lần khởi động TH6 đầu tiên. Các dòng cũ giữ giá bán đã lưu và để trống giá vốn lịch sử, cờ đã trừ kho và mã checkout. Dùng schema thử nghiệm hoặc bản sao dữ liệu khi trình bày.
+2. Với database TH5 cần kiểm soát DDL, có thể chạy `database/migrations/V6_from_th5.sql` một lần trước lần khởi động TH6 đầu tiên. Script thêm bảng, cột và mở rộng trường tiền, giữ nguyên dữ liệu. Các dòng cũ giữ giá bán đã lưu và để trống giá vốn lịch sử, cờ đã trừ kho và mã checkout. Dùng schema thử nghiệm hoặc bản sao dữ liệu khi trình bày.
 3. Tại thư mục gốc chạy PowerShell dưới đây. Script hỏi mật khẩu MySQL nếu biến môi trường chưa có, build JAR, đợi Swagger sẵn sàng và in PID cùng đường dẫn log. Tùy chọn `-SkipBuild` dùng JAR đã build và `-NoFrontend` chạy riêng backend.
 
 ```powershell
@@ -81,7 +81,7 @@ $env:DB_USERNAME = 'root'
 
 Có thể đặt `AUTH_DB_URL`, `PRODUCT_DB_URL`, `ORDER_DB_URL`, `REPORTING_DB_URL` cho từng kết nối JDBC. Địa chỉ gọi chéo lấy từ `AUTH_SERVICE_URL` (gồm hậu tố `/auth`), `PRODUCT_SERVICE_URL`, `ORDER_SERVICE_URL`, `REPORTING_SERVICE_URL`. CORS mặc định chấp nhận frontend ở `localhost:3004` và `127.0.0.1:3004`. Biến `FRONTEND_ORIGINS` nhận danh sách origin phân cách bằng dấu phẩy. Khi đổi cổng API, sửa base URL trong `frontend/config.js`.
 
-Chạy thủ công từ năm terminal tại thư mục gốc. Đặt `DB_USERNAME` và `DB_PASSWORD` trong từng terminal backend.
+Chạy thủ công từ năm terminal tại thư mục gốc. Đặt `DB_USERNAME` và `DB_PASSWORD` trong từng terminal backend. `start-all.ps1` hỏi mật khẩu qua lời nhắc ẩn nếu chưa có biến môi trường.
 
 ```powershell
 mvn -f auth-service/pom.xml spring-boot:run
@@ -129,7 +129,7 @@ Trạng thái thường đi theo `pending → paid → shipping → completed`. 
 
 1. Mở frontend và đăng ký, đăng nhập. Tìm **Bàn phím · TH6** rồi thêm 2 sản phẩm. Từ giỏ hàng chọn **Đặt hàng**, nhập thông tin và xác nhận. Tổng đơn là 300.000 ₫. Tồn kho giảm từ 100 còn 98 nếu đây là lần chạy đầu.
 2. Mở chi tiết đơn, bấm **Giả lập thanh toán**, **Giả lập vận chuyển**, rồi **Hoàn thành đơn**. Mở **Báo cáo** để xem doanh thu 300.000 ₫, giá vốn 200.000 ₫ và lợi nhuận 100.000 ₫ của đơn. Nếu đã có đơn khác, xem số tiền ở dòng tương ứng.
-3. Import [Collection TH6](../postman/SOA_TH6_Integration.postman_collection.json) và [môi trường TH6 Local](../postman/SOA_TH6_Local.postman_environment.json). Chọn môi trường, mở Collection Runner và chạy 1 iteration theo thứ tự. Script đăng ký tạo email mới và cập nhật token cùng các ID. Collection tạo bản ghi kiểm thử riêng mỗi lần chạy.
+3. Import [Collection TH6](../postman/SOA_TH6_Integration.postman_collection.json) và [môi trường TH6 Local](../postman/SOA_TH6_Local.postman_environment.json). Chọn môi trường, mở Collection Runner và chạy 1 iteration theo thứ tự. Script đăng ký tạo thông tin đăng nhập riêng mỗi lượt. Sau khi đăng nhập, mật khẩu tạo tạm được xóa khỏi biến Postman. Token và ID được truyền qua biến của lượt chạy. Mẫu environment trong Git giữ giá trị token trống. Git bỏ qua các bản export environment cục bộ có đuôi `.postman_environment.json`.
 4. Dừng Product để kiểm tra tạo đơn trả `503`. Với Reporting, dừng dịch vụ trước khi gọi `completed`. Sau `503`, kiểm tra đơn đã `completed`, bật Reporting và gửi lại `PUT /orders/{id}` với `completed` hoặc bấm **Đồng bộ báo cáo**. Một đơn chỉ sinh một báo cáo.
 
 ```powershell
@@ -141,28 +141,44 @@ foreach ($name in 'auth-service','product-service','order-service','reporting-se
 python -u scripts/th6_e2e.py --mysql-bin "C:/Program Files/MySQL/MySQL Server 8.0/bin"
 ```
 
-Script HTTP tạo MySQL riêng theo mặc định ở cổng 13306 và dùng cổng 13000–13003 cho backend. Log và thư mục dữ liệu thử nghiệm nằm dưới `target/th6-e2e-*`. Có thể thêm `--newman` trỏ tới `bin/newman.js` để chạy collection. Thêm `--browser` trỏ tới Chrome hoặc Edge cùng `--playwright` trỏ tới gói `playwright-core` để kiểm tra giao diện, khi đó các cổng 3000–3004 phải còn trống.
+Script HTTP tạo MySQL riêng theo mặc định ở cổng 13306 và dùng cổng 13000–13003 cho backend. Script kiểm tra thư mục dữ liệu của MySQL trước khi chạy SQL hoặc dừng tiến trình và cố định JDBC của bốn dịch vụ vào instance kiểm thử. Các test Maven cần database dùng H2 trong bộ nhớ. Log và thư mục dữ liệu thử nghiệm nằm dưới `target/th6-e2e-*`. Có thể thêm `--newman` trỏ tới `bin/newman.js` để chạy collection. Thêm `--browser` trỏ tới Chrome hoặc Edge cùng `--playwright` trỏ tới gói `playwright-core` để kiểm tra giao diện, khi đó các cổng 3000–3004 phải còn trống.
 
 ### Kết quả chạy
 
-| Dịch vụ | Build | PASS | FAIL | ERROR | SKIPPED |
-| --- | --- | --- | --- | --- | --- |
-| Auth | Thành công | 2 | 0 | 0 | 0 |
-| Product | Thành công | 5 | 0 | 0 | 0 |
-| Order | Thành công | 3 | 0 | 0 | 0 |
-| Reporting | Thành công | 3 | 0 | 0 | 0 |
+**Final Verification: PASS**
 
-- HTTP trên MySQL 8.0.46 cô lập. 20 nhóm kiểm thử qua, gồm mua đồng thời, bù trừ sau lỗi lưu đơn, khôi phục sau khi dừng dịch vụ, payload TH4, đơn TH4 lưu từ trước khi nâng cấp và báo cáo TH5.
-- Newman. 50 HTTP request, 79 assertion qua, 0 thất bại.
-- Chrome headless. Luồng đăng ký, đăng nhập, chọn số lượng, giỏ hàng, đặt đơn, hoàn thành, xem báo cáo thực và đăng xuất đều qua. Kiểm tra thêm kích thước màn hình 390 px.
-- Windows. `start-all.ps1 -SkipBuild` đã khởi động đủ bốn API và frontend. Chạy SQL demo lần thứ hai vẫn có đúng ba sản phẩm. Migration thủ công chưa chạy trên dữ liệu hiện hữu.
+Kết quả chạy trực tiếp từ PowerShell ngoài sandbox do người kiểm thử cung cấp. Log cục bộ của TH4 nằm tại `target/th6-e2e-iefep0gv` và của TH6 tại `target/th6-e2e-l2o3tlp0`. Database MySQL hiện hữu được giữ nguyên.
+
+| Kiểm thử | Kết quả |
+| --- | --- |
+| Maven `verify` | 4/4 dịch vụ thành công |
+| Unit Test | 14/14 PASS |
+| HTTP trên MySQL cô lập | 20/20 PASS, gồm hồi quy nghiệp vụ TH4 và TH5 |
+| Newman TH4 qua API thật | 16 request, 16 test script, 16 assertion, 0 thất bại |
+| Newman TH6 qua API thật | 50 request, 47 test script, 79 assertion, 0 thất bại |
+| Tổng Newman | 66 request, 95 assertion, 0 thất bại |
+| Chrome E2E | PASS đăng ký, đăng nhập, giỏ hàng, đặt đơn, hoàn thành, báo cáo thực, giao diện di động và đăng xuất |
+
+### Newman TH4 trên MySQL cô lập
+
+Để chạy lại collection TH4, dùng JAR đã build và chạy PowerShell ngoài sandbox nếu localhost bị chặn. Sửa hai đường dẫn dưới đây nếu máy dùng vị trí cài đặt khác.
+
+```powershell
+python -u scripts/th6_e2e.py `
+  --mysql-bin "C:/Program Files/MySQL/MySQL Server 8.0/bin" `
+  --mysql-port 21306 --base-port 24000 `
+  --newman target/th6-tools/node_modules/newman/bin/newman.js `
+  --newman-th4-only
+```
+
+Chế độ này khởi động MySQL và dịch vụ riêng, tạo bản sao collection TH4 trỏ tới cổng của lần chạy, rồi dừng các tiến trình thử nghiệm. Nó bỏ qua bộ HTTP TH6 và Chrome để chỉ kiểm tra phần còn lại.
 
 ## Tương thích TH4 và TH5
 
 - TH4 có thể gửi payload camelCase cũ mà không có `Idempotency-Key`. Có thể đặt hàng với sản phẩm thiếu giá vốn và gọi trực tiếp `PUT /orders/{id}` với `completed` từ `pending`. Product vẫn kiểm tra và trừ kho cho đơn mới. Với đơn tồn từ trước khi triển khai, bước hoàn thành trực tiếp chỉ trừ phần chưa từng được giữ kho.
 - Khi đơn còn `pending`, client TH4 có thể thêm một dòng riêng cho sản phẩm đã xuất hiện, sửa dòng hoặc xóa dòng theo ID. Có thể xóa đơn không có khóa checkout theo API cũ. Xóa đơn chờ hoặc đã thanh toán chưa giao hoàn kho. Xóa đơn đã hoàn thành giữ nguyên lượng hàng đã bán. Báo cáo đã tạo được quản lý qua API Reporting.
 - Đường đi hoàn thành trực tiếp vẫn cho phép client TH5 chủ động tạo báo cáo bằng `POST /reports/orders` hoặc `POST /reports/products`. Nếu thiếu giá vốn lúc đặt hàng, API báo cáo TH5 dùng giá vốn danh mục làm ước tính và trả `historicalPrices=false` trong báo cáo đơn lẫn dòng sản phẩm. Thiếu cả hai nguồn giá vốn trả `422`. Các báo cáo này vẫn đọc và xóa được qua API TH5. Tổng hợp và dashboard TH6 chỉ dùng báo cáo có `historicalPrices=true`.
-- Với collection TH4 gốc, thay các ID ví dụ bằng ID phản hồi và chạy các thao tác sửa chi tiết trước khi hoàn thành đơn. Script HTTP chạy lại các request TH4/TH5 tương ứng trên schema thử nghiệm.
+- Chạy collection TH4 theo thứ tự trong Runner trên database demo. Collection tạo thông tin xác thực và bản ghi riêng, lấy ID từ phản hồi và chạy các thao tác sửa chi tiết trước khi hoàn thành đơn. Script HTTP chạy lại các request TH4/TH5 tương ứng trên schema thử nghiệm.
 
 ## Thay đổi so với TH5 và giới hạn
 
@@ -204,6 +220,7 @@ Script HTTP tạo MySQL riêng theo mặc định ở cổng 13306 và dùng c�
 
 ### Chỉnh sửa
 
+- `.gitignore`
 - `README.md`
 - `auth-service/pom.xml`
 - `auth-service/src/main/resources/application.properties`
@@ -218,6 +235,7 @@ Script HTTP tạo MySQL riêng theo mặc định ở cổng 13306 và dùng c�
 - `order-service/src/main/java/com/soa/order/OrderService.java`
 - `order-service/src/main/java/com/soa/order/ProductClient.java`
 - `order-service/src/main/resources/application.properties`
+- `postman_collection.json`
 - `product-service/pom.xml`
 - `product-service/src/main/java/com/example/product_service/controller/ProductController.java`
 - `product-service/src/main/java/com/example/product_service/interceptor/AuthInterceptor.java`

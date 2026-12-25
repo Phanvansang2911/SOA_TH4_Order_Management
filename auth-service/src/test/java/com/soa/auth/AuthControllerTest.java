@@ -5,6 +5,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
@@ -17,10 +18,11 @@ class AuthControllerTest {
 
     @Test
     void loginCreatesOpaqueBearerToken() {
-        var account = new UserAccount("test@example.com", new BCryptPasswordEncoder().encode("test-password"));
+        String password = UUID.randomUUID().toString();
+        var account = new UserAccount("test@example.com", new BCryptPasswordEncoder().encode(password));
         when(users.findByEmail(account.email)).thenReturn(Optional.of(account));
 
-        var response = auth.login(new AuthController.Credentials(account.email, "test-password"));
+        var response = auth.login(new AuthController.Credentials(account.email, password));
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         var body = (Map<?, ?>) response.getBody();
         assertThat(body.get("token_type")).isEqualTo("Bearer");
@@ -32,9 +34,9 @@ class AuthControllerTest {
     @Test
     void missingUnknownAndExpiredTokensAreRejected() {
         assertThat(auth.verify(null).getStatusCode().value()).isEqualTo(401);
-        assertThat(auth.verify("Bearer invalid").getStatusCode().value()).isEqualTo(401);
+        assertThat(auth.verify("Bearer " + UUID.randomUUID()).getStatusCode().value()).isEqualTo(401);
         var expired = new LoginToken("hash", new UserAccount(), Instant.now().minusSeconds(60));
         when(tokens.findByTokenHash(anyString())).thenReturn(Optional.of(expired));
-        assertThat(auth.verify("Bearer expired").getStatusCode().value()).isEqualTo(401);
+        assertThat(auth.verify("Bearer " + UUID.randomUUID()).getStatusCode().value()).isEqualTo(401);
     }
 }

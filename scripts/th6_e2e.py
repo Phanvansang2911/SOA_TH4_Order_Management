@@ -10,6 +10,7 @@ import tempfile
 import sys
 import time
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -71,9 +72,20 @@ class System:
 
     def close(self):
         for name in reversed(list(self.processes)):
-            if name == "mysql" and self.mysql_admin:
-                subprocess.run(self.mysql_admin, capture_output=True, timeout=15)
-            self.stop(name)
+            try:
+                if name == "mysql" and self.mysql_client and self.owns_mysql(self.mysql_client):
+                    subprocess.run(self.mysql_admin, capture_output=True, timeout=15)
+            finally:
+                self.stop(name)
+
+    def owns_mysql(self, client):
+        try:
+            result = subprocess.run([*client, "-N", "-e", "SELECT @@datadir"], capture_output=True, timeout=6)
+        except subprocess.TimeoutExpired:
+            return False
+        if result.returncode != 0:
+            return False
+        return Path(os.fsdecode(result.stdout).strip()).resolve() == (self.output / "data").resolve()
 
     def start_mysql(self):
         mysqld = str(self.mysql_bin / "mysqld.exe")
@@ -84,11 +96,11 @@ class System:
         process = self.launch("mysql", [*common, "--console", "--bind-address=127.0.0.1",
                               f"--port={self.mysql_port}", "--mysqlx=0", "--innodb-buffer-pool-size=64M"])
         self.mysql_admin = [str(self.mysql_bin / "mysqladmin.exe"), "--no-defaults", "--host=127.0.0.1",
-                            "--user=root", f"--port={self.mysql_port}", "--connect-timeout=4", "shutdown"]
+                            "--user=root", "--password=", f"--port={self.mysql_port}", "--connect-timeout=4", "shutdown"]
         client = [str(self.mysql_bin / "mysql.exe"), "--no-defaults", "--host=127.0.0.1", "--user=root",
-                  f"--port={self.mysql_port}", "--default-character-set=utf8mb4"]
-        wait_for(lambda: subprocess.run([*client, "-e", "SELECT 1"], capture_output=True).returncode == 0,
-                 process, "MySQL")
+                  "--password=", f"--port={self.mysql_port}", "--connect-timeout=4",
+                  "--default-character-set=utf8mb4"]
+        wait_for(lambda: self.owns_mysql(client), process, "the isolated MySQL instance")
         self.mysql_client = client
         subprocess.run(client, input=(ROOT / "database/create_databases.sql").read_bytes(), check=True)
 
@@ -103,14 +115,26 @@ class System:
     def start_service(self, name, wait=True):
         folder, database = MODULES[name]
         jar = next((ROOT / folder / "target").glob(f"{folder}-*.jar"))
-        env = os.environ.copy()
-        env.update(DB_USERNAME="root", DB_PASSWORD="", SERVER_PORT=str(self.service_ports[name]),
-                   AUTH_SERVICE_URL=self.url("auth") + "/auth", PRODUCT_SERVICE_URL=self.url("product"),
-                   ORDER_SERVICE_URL=self.url("order"), REPORTING_SERVICE_URL=self.url("reporting"),
-                   FRONTEND_ORIGINS="http://localhost:3004,http://127.0.0.1:3004")
-        env[f"{name.upper()}_DB_URL"] = f"jdbc:mysql://127.0.0.1:{self.mysql_port}/{database}"
-        self.launch(name, [self.java, "-Xms64m", "-Xmx256m", "-XX:ActiveProcessorCount=2",
-                           "-jar", str(jar), "--server.address=127.0.0.1"], env)
+        # The test JVMs use only this run's database, even if the parent shell has Spring overrides.
+        inherited_overrides = {
+            "JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "DB_USERNAME", "DB_PASSWORD",
+            *(f"{service.upper()}_DB_URL" for service in MODULES),
+        }
+        env = {
+            key: value for key, value in os.environ.items()
+            if not key.upper().startswith(("SPRING_", "SPRING.")) and key.upper() not in inherited_overrides
+        }
+        command = [
+            self.java, "-Xms64m", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar", str(jar),
+            "--server.address=127.0.0.1", f"--server.port={self.service_ports[name]}",
+            f"--spring.datasource.url=jdbc:mysql://127.0.0.1:{self.mysql_port}/{database}",
+            "--spring.datasource.username=root", "--spring.datasource.password=",
+            "--spring.jpa.hibernate.ddl-auto=update",
+            f"--auth.service.url={self.url('auth')}/auth", f"--product.service.url={self.url('product')}",
+            f"--order.service.url={self.url('order')}", f"--reporting.service.url={self.url('reporting')}",
+            "--frontend.origins=http://localhost:3004,http://127.0.0.1:3004",
+        ]
+        self.launch(name, command, env)
         if wait:
             self.wait_service(name)
 
@@ -180,9 +204,10 @@ class System:
         self.token = self.request("auth", "/login", "POST", creds)["access_token"]
         assert self.request("auth", "/auth")["valid"]
         self.pass_case("register, login, verify bearer")
-        self.request("product", "/products", expected=401, headers={"Authorization": "Bearer invalid"})
-        self.request("order", "/orders", expected=401, headers={"Authorization": "Bearer invalid"})
-        self.request("reporting", "/reports/orders", expected=401, headers={"Authorization": "Bearer invalid"})
+        invalid = {"Authorization": f"Bearer {uuid4()}"}
+        self.request("product", "/products", expected=401, headers=invalid)
+        self.request("order", "/orders", expected=401, headers=invalid)
+        self.request("reporting", "/reports/orders", expected=401, headers=invalid)
         self.pass_case("invalid token on protected services")
 
         for name in MODULES:
@@ -381,6 +406,22 @@ class System:
 
 
 
+def run_th4_newman(system, newman):
+    collection = json.loads((ROOT / "postman_collection.json").read_text(encoding="utf-8"))
+    services = {3000: "auth", 3001: "product", 3002: "order"}
+    for item in collection["item"]:
+        request = item["request"]
+        url = urlsplit(request["url"])
+        if url.scheme != "http" or url.hostname != "localhost" or url.port not in services:
+            raise ValueError(f"Unexpected TH4 request URL: {item['name']}")
+        request["url"] = system.url(services[url.port]) + url.path
+        if url.query:
+            request["url"] += "?" + url.query
+    isolated_collection = system.output / "th4-isolated.postman_collection.json"
+    isolated_collection.write_text(json.dumps(collection, ensure_ascii=False), encoding="utf-8")
+    subprocess.run(["node", str(newman.resolve()), "run", str(isolated_collection)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-bin", required=True, type=Path)
@@ -388,11 +429,15 @@ def main():
     parser.add_argument("--base-port", default=13000, type=int)
     parser.add_argument("--java", default="java")
     parser.add_argument("--newman", type=Path, help="Optional path to Newman bin/newman.js")
+    parser.add_argument("--newman-th4-only", action="store_true",
+                        help="Run only Newman TH4 on fresh isolated services; requires --newman")
     parser.add_argument("--browser", type=Path, help="Optional Chromium executable; requires --base-port 3000")
     parser.add_argument("--playwright", type=Path, help="Optional path to the playwright-core package")
     if "--browser" in sys.argv and "--base-port" not in sys.argv:
         parser.set_defaults(base_port=3000)
     args = parser.parse_args()
+    if args.newman_th4_only and (not args.newman or args.browser):
+        parser.error("--newman-th4-only requires --newman and cannot be combined with --browser")
     if args.browser and args.base_port != 3000:
         parser.error("--browser requires service ports 3000–3003")
     if args.browser:
@@ -404,6 +449,9 @@ def main():
             system.start_service(name, wait=False)
         for name in MODULES:
             system.wait_service(name)
+        if args.newman_th4_only:
+            run_th4_newman(system, args.newman)
+            return
         system.seed_demo()
         system.run()
         if args.newman:

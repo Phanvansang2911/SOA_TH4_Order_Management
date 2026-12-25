@@ -5,6 +5,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -179,10 +180,12 @@ public class ReportService {
         orders.deleteById(id);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteProduct(Integer id) {
+        Integer orderReportId = products.findParentId(id).orElseThrow(this::missingProduct);
+        OrderReport report = orders.lockById(orderReportId).orElseThrow(this::missingProduct);
+        // Recheck the line and the remaining rows after the preceding deletion has committed.
         ProductReport item = product(id);
-        OrderReport report = orders.lockById(item.orderReportId).orElseThrow(this::missingProduct);
         products.delete(item);
         if (products.findByOrderReportId(report.id).isEmpty()) {
             orders.delete(report);

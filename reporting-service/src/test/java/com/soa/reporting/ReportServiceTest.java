@@ -6,6 +6,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -14,7 +17,7 @@ import static org.mockito.Mockito.*;
         "spring.datasource.url=jdbc:h2:mem:reports;MODE=MySQL;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa", "spring.datasource.password=", "spring.jpa.hibernate.ddl-auto=create-drop"})
 class ReportServiceTest {
-    private static final String BEARER = "Bearer test";
+    private static final String BEARER = "Bearer " + UUID.randomUUID();
     @Autowired ReportService reports;
     @Autowired OrderReportRepository orders;
     @Autowired ProductReportRepository products;
@@ -70,6 +73,29 @@ class ReportServiceTest {
         assertThat(reports.createProduct(301, 999, BEARER).body().id()).isEqualTo(line.id);
         assertThat(reports.getProduct(line.id).historicalPrices()).isFalse();
         verifyNoInteractions(upstream);
+    }
+
+    @Test
+    void concurrentLineDeletionsRemoveTheEmptyOrderReport() throws Exception {
+        var first = new UpstreamClient.Item(4011, "Bàn phím", 1,
+                new BigDecimal("150000"), new BigDecimal("100000"), 9);
+        var second = new UpstreamClient.Item(4012, "Chuột", 1,
+                new BigDecimal("200000"), new BigDecimal("120000"), 9);
+        when(upstream.order(401, BEARER)).thenReturn(new UpstreamClient.Order(
+                401, new BigDecimal("350000"), "completed", List.of(first, second)));
+        var report = reports.createOrder(401, BEARER).body();
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var left = executor.submit(() -> reports.deleteProduct(report.products().get(0).id()));
+            var right = executor.submit(() -> reports.deleteProduct(report.products().get(1).id()));
+            left.get(10, TimeUnit.SECONDS);
+            right.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(products.findByOrderReportId(report.id())).isEmpty();
+        assertThat(orders.findById(report.id())).isEmpty();
     }
 
     private UpstreamClient.Order order(int id, String status, String cost) {

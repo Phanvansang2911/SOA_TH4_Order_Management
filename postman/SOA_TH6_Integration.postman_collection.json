@@ -96,7 +96,10 @@
               "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
               "const b = pm.response.json();",
               "pm.test(\"Có Bearer token\", () => pm.expect(b.token_type === \"Bearer\" && b.access_token.length > 0).to.eql(true));",
-              "if (pm.response.code < 300) pm.environment.set(\"access_token\", b.access_token);"
+              "if (pm.response.code === 200) {",
+              "    pm.environment.set(\"access_token\", b.access_token);",
+              "    pm.environment.unset(\"demo_password\");",
+              "}"
             ]
           }
         }
@@ -133,7 +136,7 @@
         "header": [
           {
             "key": "Authorization",
-            "value": "Bearer invalid"
+            "value": "Bearer {{$guid}}"
           }
         ]
       },
